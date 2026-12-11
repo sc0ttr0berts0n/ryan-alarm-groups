@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Calendar view prototype</title>
+<meta name="claude:search" content="A throwaway prototype of the calendar screen for an iPhone alarm app, drawn in a phone frame. Three variants (month grid, work-week rows, one day in focus) can be switched from a bar at the bottom. Each date shows its cycle day, schedule A or B, or a skip day, and you can add skip days, skip ranges and anchors and see which alarms a date fires.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  THROWAWAY PROTOTYPE for wayfinder ticket "How the calendar view looks and behaves".
+  Three structurally different calendar screens, switchable via ?variant=A|B|C
+  (floating bar at the bottom, or the ← → keys).
+  All three share the same in-memory model (anchors, skip entries, groups, alarms) and the
+  cycle rules from "Skip day and re-anchor rules". Nothing persists; reload resets.
+  "Today" is pinned to Fri 11 Dec 2026 so the demo data lines up.
+-->
+<style>
+  :root { color-scheme:light; --A:#4f46e5; --Aa:#e0e7ff; --B:#d97706; --Bb:#fef3c7; --skip:#9ca3af; --ink:#111827; --sub:#6b7280; --line:#e5e7eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color:var(--ink); background:#eceef2; display:flex; gap:28px; justify-content:center; align-items:flex-start; padding:24px 24px 90px; }
+  .phone { width:390px; height:844px; background:#fff; border-radius:44px; box-shadow:0 0 0 10px #1f2937, 0 20px 50px rgba(0,0,0,.25); overflow:hidden; position:relative; display:flex; flex-direction:column; }
+  .status { height:44px; flex:none; display:flex; justify-content:space-between; align-items:flex-end; padding:0 30px 6px; font-weight:600; font-size:15px; }
+  .screen { flex:1; overflow-y:auto; position:relative; }
+  .tabbar { flex:none; height:78px; border-top:1px solid var(--line); display:flex; justify-content:space-around; padding-top:8px; color:var(--sub); font-size:11px; }
+  .tabbar div { text-align:center; } .tabbar .on { color:#007aff; }
+  h1 { font-size:30px; margin:6px 16px 8px; }
+  button { font:inherit; cursor:pointer; }
+  .btn { border:0; background:#f2f2f7; border-radius:10px; padding:10px 12px; color:#007aff; font-weight:500; }
+  .btn.primary { background:#007aff; color:#fff; } .btn.danger { color:#ff3b30; }
+  .sched-A { color:var(--A); } .sched-B { color:var(--B); }
+  .pill { display:inline-block; border-radius:6px; padding:1px 5px; font-size:11px; font-weight:700; }
+  .pill.A { background:var(--Aa); color:var(--A); } .pill.B { background:var(--Bb); color:var(--B); }
+  .pill.skip { background:#f3f4f6; color:var(--sub); }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+  .muted { color:var(--sub); }
+  .alarmrow { display:flex; align-items:center; padding:9px 16px; border-bottom:1px solid var(--line); }
+  .alarmrow .t { font-variant-numeric:tabular-nums; font-weight:600; width:56px; }
+  .alarmrow.off { opacity:.4; } .alarmrow.off .t { text-decoration:line-through; }
+  .alarmrow .why { margin-left:auto; font-size:11px; color:var(--sub); }
+  /* modal */
+  .scrim { position:absolute; inset:0; background:rgba(0,0,0,.35); display:flex; align-items:center; justify-content:center; z-index:50; }
+  .dialog { background:#fff; border-radius:14px; width:290px; padding:18px 16px 12px; text-align:center; }
+  .dialog p { margin:0 0 14px; line-height:1.4; } .dialog .row { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  /* state panel */
+  .panel { width:300px; background:#fff; border-radius:12px; padding:14px 16px; font-size:13px; position:sticky; top:24px; }
+  .panel h3 { margin:12px 0 4px; font-size:12px; text-transform:uppercase; color:var(--sub); letter-spacing:.04em; }
+  .panel ul { margin:0; padding-left:16px; } .panel code { font-size:12px; }
+  /* switcher */
+  #switcher { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#111; color:#fff; border-radius:999px; display:flex; align-items:center; gap:6px; padding:6px 8px; box-shadow:0 6px 20px rgba(0,0,0,.35); z-index:100; font:600 13px system-ui; }
+  #switcher button { background:#333; color:#fff; border:0; border-radius:999px; width:30px; height:30px; }
+  #switcher span { padding:0 10px; min-width:230px; text-align:center; }
+
+  /* ---------- Variant A: month grid + sheet ---------- */
+  .A-head { display:flex; align-items:center; justify-content:space-between; padding:0 16px; }
+  .A-head .m { font-size:20px; font-weight:700; }
+  .A-dows, .A-grid { display:grid; grid-template-columns:repeat(7,1fr); padding:0 8px; }
+  .A-dows div { text-align:center; font-size:11px; color:var(--sub); padding:6px 0; }
+  .A-cell { height:62px; border-top:1px solid var(--line); text-align:center; padding-top:5px; position:relative; cursor:pointer; }
+  .A-cell .n { display:inline-flex; width:28px; height:28px; align-items:center; justify-content:center; border-radius:50%; font-size:16px; }
+  .A-cell.out { opacity:.3; }
+  .A-cell.today .n { background:#ff3b30; color:#fff; font-weight:600; }
+  .A-cell.sel .n { outline:2px solid #111; }
+  .A-cell.we .n { color:var(--sub); }
+  .A-cell.skip { background:repeating-linear-gradient(135deg,#f3f4f6 0 6px,#fff 6px 12px); }
+  .A-cell .anc { position:absolute; top:3px; right:4px; font-size:10px; }
+  .A-cell.inrange { background:#dbeafe; }
+  .A-sheet { position:absolute; left:0; right:0; bottom:0; background:#fff; border-radius:16px 16px 0 0; box-shadow:0 -6px 24px rgba(0,0,0,.15); max-height:46%; overflow-y:auto; }
+  .A-sheet .grab { width:36px; height:5px; background:#d1d5db; border-radius:3px; margin:8px auto; }
+  .A-sheet .hd { padding:0 16px 10px; }
+  .A-sheet .hd b { font-size:18px; }
+  .A-actions { display:flex; flex-wrap:wrap; gap:8px; padding:12px 16px 16px; }
+  .A-banner { margin:4px 16px; background:#dbeafe; color:#1e3a8a; padding:8px 10px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; }
+
+  /* ---------- Variant B: work-week rows ---------- */
+  .B-legend { padding:0 16px 8px; color:var(--sub); font-size:12px; }
+  .B-dows { display:grid; grid-template-columns:52px repeat(5,1fr) 34px; padding:0 8px; position:sticky; top:0; background:#fff; z-index:2; border-bottom:1px solid var(--line); }
+  .B-dows div { text-align:center; font-size:11px; color:var(--sub); padding:6px 0; }
+  .B-month { padding:14px 16px 4px; font-weight:700; font-size:15px; }
+  .B-week { display:grid; grid-template-columns:52px repeat(5,1fr) 34px; padding:3px 8px; align-items:stretch; }
+  .B-week .wk { font-size:11px; color:var(--sub); display:flex; align-items:center; }
+  .B-week .we { font-size:10px; color:var(--sub); display:flex; align-items:center; justify-content:center; writing-mode:vertical-rl; }
+  .B-day { margin:0 2px; border-radius:10px; height:54px; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; position:relative; border:2px solid transparent; }
+  .B-day.A { background:var(--Aa); color:var(--A); } .B-day.B { background:var(--Bb); color:var(--B); }
+  .B-day .big { font-size:20px; font-weight:800; line-height:1; } .B-day .sm { font-size:10px; opacity:.8; margin-top:2px; }
+  .B-day .date { position:absolute; top:3px; left:6px; font-size:9px; opacity:.7; }
+  .B-day.none { background:#f9fafb; color:#cbd5e1; }
+  .B-day.skip { background:repeating-linear-gradient(135deg,#f3f4f6 0 6px,#fff 6px 12px); color:var(--sub); }
+  .B-day.today { border-color:#ff3b30; } .B-day.sel { border-color:#111; box-shadow:0 0 0 2px #111 inset; }
+  .B-day .anc { position:absolute; top:2px; right:5px; font-size:10px; }
+  .B-detail { margin:4px 10px 8px; background:#f9fafb; border-radius:12px; padding:10px; }
+  .B-chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+  .B-chip { font-size:11px; padding:3px 7px; border-radius:999px; background:#fff; border:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  .B-chip.off { opacity:.4; text-decoration:line-through; }
+  .B-bar { position:absolute; left:10px; right:10px; bottom:10px; background:#111; color:#fff; border-radius:16px; padding:10px; display:flex; gap:6px; align-items:center; flex-wrap:wrap; z-index:5; }
+  .B-bar .lbl { flex:1 0 100%; font-size:12px; opacity:.8; padding:0 4px 4px; }
+  .B-bar button { background:#333; color:#fff; border:0; border-radius:10px; padding:8px 10px; }
+  .B-bar button.go { background:#fff; color:#111; font-weight:600; }
+
+  /* ---------- Variant C: one day in focus + entries list ---------- */
+  .C-seg { display:flex; margin:0 16px 10px; background:#f2f2f7; border-radius:9px; padding:2px; }
+  .C-seg button { flex:1; border:0; background:none; padding:6px; border-radius:7px; }
+  .C-seg button.on { background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.15); font-weight:600; }
+  .C-strip { display:flex; gap:4px; overflow-x:auto; padding:2px 16px 10px; scrollbar-width:none; }
+  .C-strip .d { flex:none; width:44px; border-radius:10px; padding:5px 0; text-align:center; cursor:pointer; background:#f9fafb; font-size:10px; color:var(--sub); border:2px solid transparent; }
+  .C-strip .d b { display:block; font-size:16px; color:var(--ink); }
+  .C-strip .d.A { background:var(--Aa); } .C-strip .d.B { background:var(--Bb); }
+  .C-strip .d.skip { background:repeating-linear-gradient(135deg,#f3f4f6 0 5px,#fff 5px 10px); }
+  .C-strip .d.sel { border-color:#111; } .C-strip .d.today b { color:#ff3b30; }
+  .C-hero { margin:0 16px; border-radius:18px; padding:16px; color:#fff; position:relative; }
+  .C-hero.A { background:var(--A); } .C-hero.B { background:var(--B); } .C-hero.skip, .C-hero.none, .C-hero.weekend { background:#6b7280; }
+  .C-hero .date { font-size:13px; opacity:.85; }
+  .C-hero .day { font-size:44px; font-weight:800; line-height:1.05; }
+  .C-hero .sch { font-size:15px; opacity:.9; }
+  .C-hero .nav { position:absolute; top:12px; right:12px; display:flex; gap:6px; }
+  .C-hero .nav button { background:rgba(255,255,255,.2); color:#fff; border:0; border-radius:8px; width:30px; height:30px; }
+  .C-tl { position:relative; margin:14px 16px 0 70px; border-left:2px solid var(--line); }
+  .C-tl .it { position:relative; padding:5px 0 5px 14px; }
+  .C-tl .it::before { content:""; position:absolute; left:-7px; top:10px; width:12px; height:12px; border-radius:50%; background:var(--c); }
+  .C-tl .it .tm { position:absolute; left:-62px; top:5px; font-variant-numeric:tabular-nums; font-weight:600; width:48px; text-align:right; }
+  .C-tl .it.off { opacity:.4; } .C-tl .it.off .lb { text-decoration:line-through; }
+  .C-tl .it.past .tm { color:var(--sub); }
+  .C-quick { display:flex; gap:8px; padding:14px 16px; flex-wrap:wrap; }
+  .C-list h4 { margin:14px 16px 6px; font-size:12px; text-transform:uppercase; color:var(--sub); letter-spacing:.04em; }
+  .C-entry { display:flex; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); gap:8px; }
+  .C-entry .main { flex:1; } .C-entry .main small { display:block; color:var(--sub); }
+  .C-entry .x { color:#ff3b30; border:0; background:none; font-size:13px; }
+  .C-form { margin:6px 16px; padding:12px; background:#f9fafb; border-radius:12px; display:grid; gap:8px; }
+  .C-form label { display:flex; justify-content:space-between; align-items:center; font-size:13px; }
+  .C-form input, .C-form select { font:inherit; padding:5px 6px; border:1px solid var(--line); border-radius:7px; }
+  .C-form .eff { font-size:12px; color:var(--sub); }
+</style>
+</head>
+<body>
+<div class="phone"><div class="status"><span>9:41</span><span>▮▮▮ ◔</span></div><div class="screen" id="screen"></div>
+  <div class="tabbar"><div>⏰<br>Alarms</div><div>▦<br>Groups</div><div class="on">📅<br>Calendar</div><div>⚙︎<br>Settings</div></div>
+</div>
+<div class="panel" id="panel"></div>
+<div id="switcher"><button id="prev">←</button><span id="vlabel"></span><button id="next">→</button></div>
+
+<script>
+// ================= shared model (PROTOTYPE) =================
+const TODAY = '2026-12-11';
+const NOW_MIN = 10*60 + 30; // 10:30 "now", for past/upcoming on today
+const D = s => { const [y,m,d] = s.split('-').map(Number); return new Date(Date.UTC(y, m-1, d)); };
+const S = dt => dt.toISOString().slice(0,10);
+const add = (s,n) => { const t = D(s); t.setUTCDate(t.getUTCDate()+n); return S(t); };
+const dow = s => (D(s).getUTCDay()+6)%7; // 0 = Mon
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MONL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const DOWL = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const fmt = s => `${DOW[dow(s)]} ${+s.slice(8)} ${MON[+s.slice(5,7)-1]}`;
+const fmtL = s => `${DOWL[dow(s)]} ${+s.slice(8)} ${MONL[+s.slice(5,7)-1]}`;
+const hm = m => `${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
+const t = (h,m) => h*60+m;
+let uid = 10;
+
+let state = {
+  pattern: ['A','A','A','B','B','B'],
+  anchors: [ { id:1, date:'2026-09-02', day:1, note:'First day of term' } ],
+  skips: [
+    { id:2, start:'2026-10-26', end:'2026-10-30', label:'Half term' },
+    { id:3, start:'2026-12-04', end:'2026-12-04', label:'INSET day' },
+    { id:4, start:'2026-12-21', end:'2027-01-01', label:'Christmas break' },
+  ],
+  groups: [
+    { id:'la', name:'Lessons A', color:'#0d9488', schedules:['A'], on:true },
+    { id:'lb', name:'Lessons B', color:'#db2777', schedules:['B'], on:true },
+    { id:'du', name:'Duties',    color:'#16a34a', schedules:['A','B'], on:true },
+    { id:'wk', name:'Wake-up',   color:'#7c3aed', schedules:[], on:true },
+    { id:'cl', name:'Clubs',     color:'#ea580c', schedules:[], on:false },
+  ],
+  alarms: [
+    ['wk',t(6,30),'Wake up'],
+    ['la',t(8,40),'Registration'],['la',t(9,0),'Period 1'],['la',t(10,0),'Period 2'],['la',t(11,20),'Period 3'],['la',t(12,20),'Period 4'],['la',t(14,0),'Period 5'],['la',t(15,10),'End of day'],
+    ['lb',t(8,45),'Registration'],['lb',t(9,5),'Period 1'],['lb',t(10,5),'Period 2'],['lb',t(11,25),'Period 3'],['lb',t(12,25),'Period 4'],['lb',t(13,45),'Period 5'],['lb',t(15,0),'End of day'],
+    ['du',t(10,50),'Break duty'],['du',t(13,15),'Lunch duty'],
+    ['cl',t(15,30),'Chess club'],
+  ].map(([g,time,label],i) => ({ id:'a'+i, group:g, time, label })),
+};
+
+const skipEntries = s => state.skips.filter(e => e.start <= s && s <= e.end);
+const isWeekday = s => dow(s) < 5;
+const isSkip = s => isWeekday(s) && skipEntries(s).length > 0;
+const isWork = s => isWeekday(s) && !isSkip(s);
+const anchorOn = s => state.anchors.find(a => a.date === s);
+
+// Rules from "Skip day and re-anchor rules": computed from anchors + skip days, nothing stored per date.
+function info(s) {
+  if (!isWeekday(s)) return { kind:'weekend' };
+  const sk = skipEntries(s);
+  if (sk.length) return { kind:'skip', entries:sk };
+  const anc = state.anchors.filter(a => a.date <= s).sort((a,b) => a.date < b.date ? 1 : -1)[0];
+  if (!anc) return { kind:'none' };
+  let n = 0; for (let x = anc.date; x < s; x = add(x,1)) if (isWork(x)) n++;
+  const day = (anc.day - 1 + n) % 6 + 1;
+  return { kind:'work', day, sched: state.pattern[day-1], anchor: anc };
+}
+function alarmsOn(s) {
+  const i = info(s);
+  const called = g => g.schedules.length === 0 || (i.kind === 'work' && g.schedules.includes(i.sched));
+  return state.alarms.map(a => ({ a, g: state.groups.find(g => g.id === a.group) }))
+    .filter(x => called(x.g))
+    .map(x => ({ ...x, fires: x.g.on, why: x.g.on ? '' : 'group off' }))
+    .sort((p,q) => p.a.time - q.a.time);
+}
+const label = i => i.kind === 'work' ? `Day ${i.day} · Schedule ${i.sched}` : i.kind === 'skip' ? `Skip day · ${i.entries.map(e=>e.label).join(', ')}` : i.kind === 'weekend' ? 'Weekend' : 'No cycle day (before first anchor)';
+const todayKey = () => JSON.stringify(info(TODAY).kind === 'work' ? [info(TODAY).day] : [info(TODAY).kind]);
+
+// ---- tiny dialog inside the phone ----
+function ask(msg, buttons) {
+  return new Promise(res => {
+    const sc = document.createElement('div'); sc.className = 'scrim';
+    sc.innerHTML = `<div class="dialog"><p>${msg}</p><div class="row"></div></div>`;
+    buttons.forEach(([txt, val, cls]) => { const b = document.createElement('button'); b.className = 'btn ' + (cls||''); b.textContent = txt; b.onclick = () => { sc.remove(); res(val); }; sc.querySelector('.row').append(b); });
+    document.querySelector('.phone').append(sc);
+  });
+}
+async function pickDay(s) {
+  return ask(`Set an anchor: the first work day on or after ${fmt(s)} is…`, [1,2,3,4,5,6].map(n => [`Day ${n}`, n]).concat([['Cancel', null, 'danger']]));
+}
+// Every change goes through here: confirm only when today changes (rule from the skip-day ticket).
+async function change(fn, what) {
+  const snap = JSON.stringify(state), before = info(TODAY);
+  fn();
+  const after = info(TODAY);
+  if (todayKey() !== JSON.stringify(before.kind === 'work' ? [before.day] : [before.kind])) {
+    const now = JSON.stringify(state); state = JSON.parse(snap);
+    const ok = await ask(`This changes today: ${label(before)} → <b>${label(after)}</b>. Today's remaining alarms will follow the new day. Continue?`, [['Cancel', false], ['Change today', true, 'primary']]);
+    if (ok) state = JSON.parse(now); else { render(); return; }
+  }
+  log.unshift(what); render();
+}
+const log = [];
+const addSkip = (start, end, lbl) => change(() => state.skips.push({ id:uid++, start, end, label: lbl || (start===end ? 'Skip day' : 'Skip range') }), `Added skip ${start===end ? 'day '+fmt(start) : 'range '+fmt(start)+' – '+fmt(end)}`);
+const delSkip = e => change(() => state.skips = state.skips.filter(x => x !== e && x.id !== e.id), `Deleted skip "${e.label}"`);
+const setAnchor = (date, day) => change(() => { state.anchors = state.anchors.filter(a => a.date !== date); state.anchors.push({ id:uid++, date, day }); }, `Anchor: first work day on/after ${fmt(date)} is Day ${day}`);
+const delAnchor = a => change(() => state.anchors = state.anchors.filter(x => x.id !== a.id), `Deleted anchor ${fmt(a.date)}`);
+
+// ================= Variant A: month grid + bottom sheet =================
+const A = { name:'Month grid + day sheet', month:'2026-12-01', sel:TODAY, rangeFrom:null };
+A.render = el => {
+  const m0 = A.month, start = add(m0, -((dow(m0) + 1) % 7)); // Sunday first
+  const [y, mo] = [+m0.slice(0,4), +m0.slice(5,7)];
+  let cells = '';
+  for (let k = 0; k < 42; k++) {
+    const s = add(start, k); const i = info(s);
+    const cls = ['A-cell', s.slice(5,7) != m0.slice(5,7) && 'out', s === TODAY && 'today', s === A.sel && 'sel', i.kind === 'weekend' && 'we', i.kind === 'skip' && 'skip',
+      A.rangeFrom && s >= A.rangeFrom && s <= A.sel && A.rangeFrom !== A.sel && 'inrange'].filter(Boolean).join(' ');
+    const badge = i.kind === 'work' ? `<span class="pill ${i.sched}">${i.day}${i.sched}</span>` : i.kind === 'skip' ? `<span class="pill skip">skip</span>` : '';
+    cells += `<div class="${cls}" data-d="${s}"><span class="n">${+s.slice(8)}</span><br>${badge}${anchorOn(s) ? '<span class="anc" title="anchor">⚓︎</span>' : ''}</div>`;
+    if (k === 34 && add(start, 35).slice(5,7) != m0.slice(5,7)) break;
+  }
+  const s = A.sel, i = info(s);
+  const al = alarmsOn(s);
+  const acts = [];
+  if (i.kind === 'skip') i.entries.forEach(e => acts.push(`<button class="btn danger" data-delskip="${e.id}">Remove “${e.label}”${e.start!==e.end ? ` (${fmt(e.start)} – ${fmt(e.end)})` : ''}</button>`));
+  if (isWeekday(s) && i.kind !== 'skip') acts.push(`<button class="btn" data-act="skip">Make skip day</button>`);
+  if (isWeekday(s)) acts.push(`<button class="btn" data-act="range">Skip range from here…</button>`);
+  acts.push(`<button class="btn" data-act="anchor">${i.kind === 'work' ? `Make this Day…` : 'Set anchor here…'}</button>`);
+  if (anchorOn(s)) acts.push(`<button class="btn danger" data-act="delanchor">Delete anchor</button>`);
+  el.innerHTML = `
+    <div class="A-head"><button class="btn" data-nav="-1">‹</button><span class="m">${MONL[mo-1]} ${y}</span><button class="btn" data-nav="1">›</button></div>
+    ${A.rangeFrom ? `<div class="A-banner"><span>Skip range from ${fmt(A.rangeFrom)}: tap the last day</span><button class="btn" data-act="cancelrange">Cancel</button></div>` : ''}
+    <div class="A-dows">${['S','M','T','W','T','F','S'].map(d=>`<div>${d}</div>`).join('')}</div>
+    <div class="A-grid">${cells}</div>
+    <div style="height:20px"></div>
+    <div class="A-sheet"><div class="grab"></div>
+      <div class="hd"><b>${fmtL(s)}</b>${s===TODAY?' <span class="muted">· Today</span>':''}<br>
+        ${i.kind === 'work' ? `<span class="pill ${i.sched}">Day ${i.day}</span> <span class="sched-${i.sched}">Schedule ${i.sched}</span>` : `<span class="muted">${label(i)}</span>`}
+        ${anchorOn(s) ? `<br><span class="muted">⚓︎ Anchor: first work day on or after this date is Day ${anchorOn(s).day}</span>` : ''}
+      </div>
+      <div class="A-actions">${acts.join('')}</div>
+      <div style="padding:0 16px 4px" class="muted">${al.filter(x=>x.fires).length} alarms will fire</div>
+      ${al.map(x => `<div class="alarmrow ${x.fires?'':'off'}"><span class="t">${hm(x.a.time)}</span><span class="dot" style="background:${x.g.color}"></span>${x.a.label}<span class="why">${x.g.name}${x.why?' · '+x.why:''}</span></div>`).join('') || '<div class="alarmrow muted">No alarms</div>'}
+      <div style="height:20px"></div>
+    </div>`;
+  el.onclick = async ev => {
+    const c = ev.target.closest('[data-d],[data-nav],[data-act],[data-delskip]'); if (!c) return;
+    if (c.dataset.nav) { const d = D(A.month); d.setUTCMonth(d.getUTCMonth() + +c.dataset.nav); A.month = S(d); return render(); }
+    if (c.dataset.d) {
+      if (A.rangeFrom) { const a = A.rangeFrom, b = c.dataset.d; A.rangeFrom = null; A.sel = b; return addSkip(a < b ? a : b, a < b ? b : a); }
+      A.sel = c.dataset.d; return render();
+    }
+    if (c.dataset.delskip) return delSkip(state.skips.find(e => e.id == c.dataset.delskip));
+    const act = c.dataset.act;
+    if (act === 'skip') return addSkip(A.sel, A.sel);
+    if (act === 'range') { A.rangeFrom = A.sel; return render(); }
+    if (act === 'cancelrange') { A.rangeFrom = null; return render(); }
+    if (act === 'anchor') { const n = await pickDay(A.sel); if (n) setAnchor(A.sel, n); }
+    if (act === 'delanchor') delAnchor(anchorOn(A.sel));
+  };
+};
+
+// ================= Variant B: continuous work-week rows, select-then-act =================
+const B = { name:'Work-week rows, select then act', selA:null, selB:null };
+B.sel = () => { if (!B.selA) return []; const [a,b] = [B.selA, B.selB||B.selA].sort(); const out=[]; for (let x=a; x<=b; x=add(x,1)) out.push(x); return out; };
+B.render = el => {
+  const first = '2026-11-02', last = '2027-01-29';
+  const selSet = new Set(B.sel());
+  let html = `<h1>Cycle</h1><div class="B-legend"><span class="pill A">A</span> Schedule A &nbsp; <span class="pill B">B</span> Schedule B &nbsp; <span class="pill skip">▨</span> skip · tap a day, tap another to make a range</div>
+    <div class="B-dows"><div></div>${DOW.slice(0,5).map(d=>`<div>${d}</div>`).join('')}<div></div></div>`;
+  let lastMonth = '';
+  for (let w = first; w <= last; w = add(w,7)) {
+    const mid = add(w, 4);
+    if (mid.slice(0,7) !== lastMonth) { lastMonth = mid.slice(0,7); html += `<div class="B-month">${MONL[+mid.slice(5,7)-1]} ${mid.slice(0,4)}</div>`; }
+    html += `<div class="B-week"><div class="wk">${+w.slice(8)} ${MON[+w.slice(5,7)-1]}</div>`;
+    for (let k = 0; k < 5; k++) {
+      const s = add(w,k), i = info(s);
+      const cls = ['B-day', i.kind === 'work' ? i.sched : i.kind, s === TODAY && 'today', selSet.has(s) && 'sel'].filter(Boolean).join(' ');
+      const inner = i.kind === 'work' ? `<span class="big">${i.day}</span><span class="sm">${i.sched}</span>` : i.kind === 'skip' ? `<span class="sm" style="text-align:center">${i.entries[0].label}</span>` : `<span class="sm">–</span>`;
+      html += `<div class="${cls}" data-d="${s}"><span class="date">${+s.slice(8)}</span>${anchorOn(s)?'<span class="anc">⚓︎</span>':''}${inner}</div>`;
+    }
+    const wkA = alarmsOn(add(w,5)).filter(x=>x.fires).length;
+    html += `<div class="we" title="Saturday and Sunday">${wkA ? `S·S ${wkA}⏰` : 'S·S'}</div></div>`;
+    const sel = B.sel();
+    if (sel.length === 1 && sel[0] >= w && sel[0] < add(w,7)) {
+      const s = sel[0], i = info(s), al = alarmsOn(s);
+      html += `<div class="B-detail"><b>${fmtL(s)}</b> · ${label(i)}${anchorOn(s)?` · ⚓︎ anchor Day ${anchorOn(s).day}`:''}
+        <div class="B-chips">${al.map(x=>`<span class="B-chip ${x.fires?'':'off'}" style="border-color:${x.g.color}"><span class="dot" style="background:${x.g.color};width:7px;height:7px;margin-right:4px"></span>${hm(x.a.time)} ${x.a.label}</span>`).join('') || '<span class="muted">No alarms</span>'}</div></div>`;
+    }
+  }
+  html += `<div style="height:140px"></div>`;
+  const sel = B.sel();
+  if (sel.length) {
+    const wd = sel.filter(isWeekday), skipped = wd.filter(isSkip);
+    const coveringEntries = [...new Set(skipped.flatMap(skipEntries))];
+    const btns = [];
+    if (wd.length > skipped.length) btns.push(`<button class="go" data-act="skip">${sel.length === 1 ? 'Make skip day' : `Skip ${wd.length} work days`}</button>`);
+    coveringEntries.forEach(e => btns.push(`<button data-delskip="${e.id}">Remove “${e.label}”</button>`));
+    if (sel.length === 1) btns.push(`<button data-act="anchor">${anchorOn(sel[0]) ? 'Change anchor' : 'Set day here…'}</button>`);
+    if (sel.length === 1 && anchorOn(sel[0])) btns.push(`<button data-act="delanchor">Delete anchor</button>`);
+    btns.push(`<button data-act="clear">✕</button>`);
+    html += `<div class="B-bar"><div class="lbl">${sel.length === 1 ? fmt(sel[0]) : `${fmt(sel[0])} – ${fmt(sel[sel.length-1])} · ${sel.length} dates`}</div>${btns.join('')}</div>`;
+  }
+  const keep = el.scrollTop; el.innerHTML = html; el.scrollTop = keep;
+  if (!B.scrolled) { B.scrolled = true; const td = el.querySelector(`[data-d="${TODAY}"]`); if (td) el.scrollTop = td.offsetTop - 200; }
+  el.onclick = async ev => {
+    const c = ev.target.closest('[data-d],[data-act],[data-delskip]'); if (!c) return;
+    if (c.dataset.d) {
+      const d = c.dataset.d;
+      if (!B.selA || B.selB) { B.selA = d; B.selB = null; }
+      else if (d === B.selA) { B.selA = null; }
+      else B.selB = d;
+      return render();
+    }
+    if (c.dataset.delskip) { const e = state.skips.find(e => e.id == c.dataset.delskip); B.selA = B.selB = null; return delSkip(e); }
+    const sel = B.sel(), act = c.dataset.act;
+    if (act === 'clear') { B.selA = B.selB = null; return render(); }
+    if (act === 'skip') { B.selA = B.selB = null; return addSkip(sel[0], sel[sel.length-1]); }
+    if (act === 'anchor') { const n = await pickDay(sel[0]); if (n) setAnchor(sel[0], n); }
+    if (act === 'delanchor') delAnchor(anchorOn(sel[0]));
+  };
+};
+
+// ================= Variant C: one day in focus + an entries list =================
+const C = { name:'Day in focus + entries list', tab:'day', sel:TODAY, form:{ start:'2027-02-15', end:'2027-02-19', label:'February half term', adate:'2027-01-04', aday:1 } };
+C.render = el => {
+  const s = C.sel, i = info(s);
+  let strip = ''; for (let k = -10; k <= 24; k++) { const x = add(s, k), j = info(x);
+    strip += `<div class="d ${j.kind==='work'?j.sched:j.kind} ${x===s?'sel':''} ${x===TODAY?'today':''}" data-d="${x}">${DOW[dow(x)].slice(0,2)}<b>${+x.slice(8)}</b>${j.kind==='work'?j.day+j.sched:j.kind==='skip'?'skip':'&nbsp;'}</div>`; }
+  let body = '';
+  if (C.tab === 'day') {
+    const al = alarmsOn(s);
+    const quick = [];
+    if (i.kind === 'skip') i.entries.forEach(e => quick.push(`<button class="btn danger" data-delskip="${e.id}">Remove “${e.label}”</button>`));
+    else if (isWeekday(s)) quick.push(`<button class="btn" data-act="skip">Make skip day</button>`);
+    quick.push(`<button class="btn" data-act="anchor">${anchorOn(s) ? 'Change anchor' : 'Set day here…'}</button>`);
+    body = `
+      <div class="C-hero ${i.kind==='work'?i.sched:i.kind}">
+        <div class="nav"><button data-step="-1">‹</button><button data-step="1">›</button></div>
+        <div class="date">${fmtL(s)}${s===TODAY?' · Today':''}</div>
+        <div class="day">${i.kind==='work' ? 'Day '+i.day : i.kind==='skip' ? 'Skip day' : i.kind==='weekend' ? 'Weekend' : 'No cycle day'}</div>
+        <div class="sch">${i.kind==='work' ? 'Schedule '+i.sched : i.kind==='skip' ? i.entries.map(e=>e.label).join(', ') + ' · cycle paused' : i.kind==='weekend' ? 'Only independent groups fire' : 'Before the first anchor'}</div>
+        ${anchorOn(s) ? `<div class="sch" style="margin-top:6px">⚓︎ Anchored: Day ${anchorOn(s).day}</div>` : ''}
+      </div>
+      <div class="C-quick">${quick.join('')}</div>
+      <div class="C-tl">${al.map(x => `<div class="it ${x.fires?'':'off'} ${s===TODAY && x.a.time < NOW_MIN ? 'past':''}" style="--c:${x.g.color}"><span class="tm">${hm(x.a.time)}</span><span class="lb">${x.a.label}</span> <span class="muted" style="font-size:11px">${x.g.name}${x.why?' · '+x.why:''}</span></div>`).join('') || '<div class="it muted">No alarms</div>'}</div>
+      <div style="height:30px"></div>`;
+  } else {
+    const f = C.form;
+    const effS = f.start && f.end && f.start <= f.end ? `Renumbers every work day from ${fmt(f.start)} on.${f.start <= TODAY && TODAY <= f.end ? ' <b>Includes today.</b>' : ''}` : 'End must be on or after start.';
+    const fwd = (() => { let x = f.adate; while (!isWork(x) && x < '2030') x = add(x,1); return x; })();
+    body = `<div class="C-list">
+      <h4>Anchors</h4>
+      ${state.anchors.slice().sort((a,b)=>a.date<b.date?-1:1).map(a => `<div class="C-entry"><span>⚓︎</span><div class="main">Day ${a.day} from ${fmt(a.date)}<small>${a.note || 'First work day on or after this date'}</small></div><button class="x" data-delanchor="${a.id}">Delete</button></div>`).join('')}
+      <div class="C-form"><label>Date <input type="date" data-f="adate" value="${f.adate}"></label>
+        <label>Is cycle day <select data-f="aday">${[1,2,3,4,5,6].map(n=>`<option ${n==f.aday?'selected':''}>${n}</option>`).join('')}</select></label>
+        <div class="eff">Applies to ${fmt(fwd)} (first work day on or after) until the next anchor.</div>
+        <button class="btn primary" data-act="addanchor">Add anchor</button></div>
+      <h4>Skip days & ranges</h4>
+      ${state.skips.slice().sort((a,b)=>a.start<b.start?-1:1).map(e => { const n = (() => { let c=0; for (let x=e.start; x<=e.end; x=add(x,1)) if (isWeekday(x)) c++; return c; })();
+        return `<div class="C-entry"><span class="pill skip">▨</span><div class="main">${e.label}<small>${e.start===e.end ? fmtL(e.start) : `${fmt(e.start)} – ${fmt(e.end)} · ${n} weekdays`}</small></div><button class="x" data-delskip="${e.id}">Delete</button></div>`; }).join('')}
+      <div class="C-form"><label>Label <input data-f="label" value="${f.label}"></label>
+        <label>From <input type="date" data-f="start" value="${f.start}"></label>
+        <label>To <input type="date" data-f="end" value="${f.end}"></label>
+        <div class="eff">${effS}</div>
+        <button class="btn primary" data-act="addskip">Add skip ${f.start===f.end?'day':'range'}</button></div>
+      <div style="height:30px"></div></div>`;
+  }
+  const keep = el.querySelector('.C-strip')?.scrollLeft;
+  el.innerHTML = `<h1>Calendar</h1>
+    <div class="C-seg"><button class="${C.tab==='day'?'on':''}" data-tab="day">Day</button><button class="${C.tab==='list'?'on':''}" data-tab="list">Skip days & anchors</button></div>
+    ${C.tab==='day' ? `<div class="C-strip">${strip}</div>` : ''}${body}`;
+  const st = el.querySelector('.C-strip'); if (st) st.scrollLeft = 10*48 - 150;
+  el.onchange = ev => { const k = ev.target.dataset.f; if (k) { C.form[k] = ev.target.value; render(); } };
+  el.onclick = async ev => {
+    const c = ev.target.closest('[data-d],[data-act],[data-delskip],[data-delanchor],[data-tab],[data-step]'); if (!c) return;
+    if (c.dataset.tab) { C.tab = c.dataset.tab; return render(); }
+    if (c.dataset.d) { C.sel = c.dataset.d; return render(); }
+    if (c.dataset.step) { C.sel = add(C.sel, +c.dataset.step); return render(); }
+    if (c.dataset.delskip) return delSkip(state.skips.find(e => e.id == c.dataset.delskip));
+    if (c.dataset.delanchor) return delAnchor(state.anchors.find(a => a.id == c.dataset.delanchor));
+    const act = c.dataset.act, f = C.form;
+    if (act === 'skip') return addSkip(C.sel, C.sel);
+    if (act === 'anchor') { const n = await pickDay(C.sel); if (n) setAnchor(C.sel, n); }
+    if (act === 'addskip' && f.start <= f.end) return addSkip(f.start, f.end, f.label);
+    if (act === 'addanchor') return setAnchor(f.adate, +f.aday);
+  };
+};
+
+// ================= switcher + state panel =================
+const V = { A, B, C }, keys = Object.keys(V);
+let cur = new URLSearchParams(location.search).get('variant'); if (!V[cur]) cur = 'A';
+function go(d) { cur = keys[(keys.indexOf(cur) + d + keys.length) % keys.length]; const u = new URL(location); u.searchParams.set('variant', cur); try { history.replaceState(null, '', u); } catch (e) {} render(); }
+document.getElementById('prev').onclick = () => go(-1);
+document.getElementById('next').onclick = () => go(1);
+document.addEventListener('keydown', e => { if (e.target.closest('input,textarea,select,[contenteditable]')) return; if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); });
+function render() {
+  document.getElementById('vlabel').textContent = `${cur} (${V[cur].name})`;
+  V[cur].render(document.getElementById('screen'));
+  const ti = info(TODAY);
+  document.getElementById('panel').innerHTML = `<b>PROTOTYPE state</b> <span class="muted">(shared by all variants)</span>
+    <h3>Today</h3>${fmtL(TODAY)}, ${hm(NOW_MIN)} · ${label(ti)}
+    <h3>Pattern</h3>${state.pattern.map((p,k)=>`<span class="pill ${p}">${k+1}${p}</span>`).join(' ')}
+    <h3>Anchors</h3><ul>${state.anchors.map(a=>`<li>${a.date} → Day ${a.day}</li>`).join('')}</ul>
+    <h3>Skip entries</h3><ul>${state.skips.map(e=>`<li>${e.label}: ${e.start}${e.end!==e.start?' … '+e.end:''}</li>`).join('')}</ul>
+    <h3>Groups</h3><ul>${state.groups.map(g=>`<li><span class="dot" style="background:${g.color}"></span>${g.name}: ${g.schedules.length ? 'Schedule '+g.schedules.join('+') : 'independent'}${g.on?'':' · <i>switched off</i>'}</li>`).join('')}</ul>
+    <h3>Change log</h3><ul>${log.slice(0,6).map(l=>`<li>${l}</li>`).join('') || '<li class="muted">nothing yet</li>'}</ul>`;
+}
+render();
+</script>
+</body>
+</html>
