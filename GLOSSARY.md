@@ -59,3 +59,11 @@ _Avoid_: Skip day, mute, snooze, pause
 **Group Skip**:
 A one-time silencing of every alarm in an alarm group for the group's next day of firing, after which the group returns by itself with its switches unchanged.
 _Avoid_: Skip day, mute, pause
+
+**Scheduling Window**:
+The days ahead for which alarms are currently set on the phone; alarms beyond it do not fire until the app is opened and the window is renewed.
+_Avoid_: Horizon, buffer, queue
+
+**Renewal Reminder**:
+A notification, not an alarm, asking the user to open the app before the scheduling window runs out.
+_Avoid_: Top-up alert, keep-alive
