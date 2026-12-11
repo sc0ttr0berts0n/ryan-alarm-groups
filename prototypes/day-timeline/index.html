@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE · Day timeline Live Activity</title>
+<meta name="claude:search" content="A throwaway prototype comparing three timeline layouts for an iPhone alarm app's Live Activity: a re-centring window, a rest-of-day bar that rescales in steps, and a fixed full-day bar. A simulated school day plays forward; the viewer stops or snoozes alarms and sees Lock Screen and Dynamic Island mock-ups update. Resembles iOS Lock Screen widgets on a gradient wallpaper.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  PROTOTYPE, throwaway. Answers issue 13, "How the day timeline Live Activity looks and behaves".
+  Three timeline forms side by side, each at Lock Screen and Dynamic Island sizes, driven by a simulated
+  school day. Run: open this file in a browser. No build, no persistence.
+
+  Honesty rule (from issue 12's research): the layout of each activity is a snapshot taken at an UPDATE
+  (alarm stop or snooze intent, or the app being opened). Between updates only two things move:
+  the timer text and the fill of a ProgressView(timerInterval:). "As asked" mode ignores that rule
+  to show what the designs would look like with a server, for comparison.
+-->
+<style>
+  :root { color-scheme:light; --bg:#e9e9ee; --ink:#111; --muted:#6b6b75; --panel:#fff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { position:sticky; top:0; z-index:5; background:#fff; color:#111; border-bottom:1px solid #d6d6dd; padding:10px 16px; display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; }
+  header h1 { font-size:15px; margin:0; font-weight:650; }
+  .tag { background:#ffe8a3; color:#6b4b00; font-size:11px; font-weight:700; padding:2px 6px; border-radius:4px; letter-spacing:.04em; }
+  .clock { font:600 22px ui-monospace, "SF Mono", Menlo, monospace; min-width:92px; }
+  .ctl { display:flex; gap:6px; align-items:center; }
+  button, select { font:inherit; color:#111; border:1px solid #8e8e99; background:#f6f6f8; border-radius:7px; padding:5px 10px; cursor:pointer; }
+  button:hover:not(:disabled) { background:#ececf0; }
+  button:disabled { color:#5c5c66; background:#ececf0; border-color:#c3c3cb; cursor:default; }
+  button.ring { background:#c4141a; color:#fff; border-color:#9b0f14; animation:pulse 1s infinite; }
+  button.snz { background:#a85600; color:#fff; border-color:#7f4100; }
+  @keyframes pulse { 50% { background:#e0242b; } }
+  select, input[type=range] { font:inherit; }
+  input[type=range] { width:260px; accent-color:#111; }
+  input[type=checkbox] { accent-color:#111; width:16px; height:16px; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid #0a60d0; outline-offset:2px; }
+  label.chk { display:flex; gap:5px; align-items:center; }
+  .seg { display:inline-flex; border:1px solid #8e8e99; border-radius:7px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; background:#fff; color:#111; }
+  .seg button.on { background:#111; color:#fff; }
+  main { display:grid; grid-template-columns:repeat(auto-fit, minmax(400px, 1fr)); gap:16px; padding:16px; align-items:start; }
+  .col { background:var(--panel); border-radius:14px; padding:14px; box-shadow:0 1px 2px rgba(0,0,0,.06); }
+  .col h2 { font-size:15px; margin:0 0 2px; }
+  .col .sub { color:var(--muted); font-size:12px; margin:0 0 12px; min-height:32px; }
+  .lbl { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; margin:12px 0 5px; }
+  .wall { background:linear-gradient(160deg,#3a4a6b,#7a5a7a 60%,#c08a6a); border-radius:18px; padding:12px 10px; }
+  /* Lock Screen Live Activity, roughly 360pt wide */
+  .ls { width:360px; max-width:100%; margin:0 auto; background:rgba(30,30,34,.78); backdrop-filter:blur(20px); color:#fff; border-radius:22px; padding:14px 16px 12px; min-height:150px; position:relative; }
+  .ls.ended { opacity:.55; }
+  .ls .top { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .ls .head { font:600 30px ui-rounded, -apple-system, system-ui; font-variant-numeric:tabular-nums; letter-spacing:-.5px; }
+  .ls .head small { font-size:13px; font-weight:500; opacity:.7; margin-left:4px; letter-spacing:0; }
+  .ls .next { text-align:right; font-size:13px; opacity:.9; }
+  .ls .next b { display:block; font-size:14px; }
+  .bar { position:relative; height:48px; margin-top:10px; }
+  .track { position:absolute; left:0; right:0; top:22px; height:6px; border-radius:3px; background:rgba(255,255,255,.22); overflow:hidden; }
+  .fill { position:absolute; left:0; top:0; bottom:0; background:#fff; border-radius:3px; }
+  .tick { position:absolute; top:14px; width:3px; height:22px; margin-left:-1.5px; border-radius:2px; }
+  .tick.past { opacity:.4; }
+  .tlabel { position:absolute; top:38px; font-size:9.5px; opacity:.75; transform:translateX(-50%); white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .edge { position:absolute; top:0; font-size:9.5px; opacity:.6; font-variant-numeric:tabular-nums; }
+  .edge.l { left:0; } .edge.r { right:0; }
+  .stale { margin-top:6px; font-size:12px; background:rgba(255,214,10,.2); color:#ffd60a; border-radius:8px; padding:5px 8px; }
+  .note { margin-top:6px; font-size:12px; opacity:.85; }
+  .none { color:rgba(255,255,255,.75); text-align:center; padding:52px 0; font-size:13px; }
+  /* Dynamic Island */
+  .di-row { display:flex; gap:14px; align-items:center; justify-content:center; flex-wrap:wrap; }
+  .di-exp { width:370px; max-width:100%; margin:0 auto; background:#000; color:#fff; border-radius:42px; padding:16px 22px 14px; min-height:120px; }
+  .di-exp .top { display:flex; justify-content:space-between; align-items:center; font-size:13px; }
+  .di-exp .head { font:600 24px ui-rounded, system-ui; font-variant-numeric:tabular-nums; }
+  .di-compact { display:flex; justify-content:space-between; align-items:center; width:236px; height:37px; background:#000; color:#fff; border-radius:20px; padding:0 13px; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .di-compact .cam { width:110px; }
+  .di-min { width:37px; height:37px; border-radius:50%; background:#000; color:#fff; display:flex; align-items:center; justify-content:center; font-size:10px; font-weight:700; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+  .gone { color:var(--muted); font-size:12px; text-align:center; padding:10px; }
+  .snap { font:11px ui-monospace, Menlo, monospace; color:var(--muted); margin-top:10px; white-space:pre-wrap; }
+  #log { margin:0 16px 80px; background:#fff; border-radius:14px; padding:12px 16px; font:12px ui-monospace, Menlo, monospace; max-height:220px; overflow:auto; }
+  #log div { padding:1px 0; } #log .u { color:#0a7d2c; } #log .w { color:#b34700; } #log .r { color:#c4141a; }
+  .legend { display:flex; gap:12px; font-size:12px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <span class="tag">PROTOTYPE</span>
+  <h1>Day timeline Live Activity</h1>
+  <span class="clock" id="clock"></span>
+  <div class="ctl">
+    <button id="play">▶ Play</button>
+    <select id="speed" title="Simulated minutes per real second">
+      <option value="0.0167">real time</option>
+      <option value="1">1 min/s</option>
+      <option value="5" selected>5 min/s</option>
+      <option value="20">20 min/s</option>
+    </select>
+    <input type="range" id="scrub" min="420" max="1080" step="1">
+  </div>
+  <div class="ctl">
+    <button id="stop" disabled>Stop</button>
+    <button id="snooze" disabled>Snooze 9 min</button>
+    <button id="open">Open app</button>
+    <label class="chk" title="Stop the clock at each alarm until you press Stop or Snooze"><input type="checkbox" id="hold" checked> hold at each alarm</label>
+    <label class="chk" title="Auto-press Stop a few seconds of sim time after each alarm"><input type="checkbox" id="auto"> auto-stop</label>
+  </div>
+  <div class="ctl">
+    <span>Mode</span>
+    <div class="seg" id="mode"><button data-v="feasible" class="on">Feasible (no server)</button><button data-v="asked">As asked (needs server)</button></div>
+  </div>
+  <div class="ctl">
+    <label class="chk" title="Turn off to see what happens if AlarmKit's stop/snooze intent never reaches the app (e.g. locked phone, force-quit): only opening the app updates."><input type="checkbox" id="intents" checked> stop/snooze intents reach the app</label>
+  </div>
+</header>
+
+<main>
+  <section class="col" id="col-window">
+    <h2>1 · Window <select id="span"><option value="30">30 min</option><option value="60" selected>1 hour</option><option value="120">2 hours</option></select></h2>
+    <p class="sub" data-sub></p>
+    <div data-body></div>
+  </section>
+  <section class="col" id="col-rescale">
+    <h2>2 · Rest-of-day bar, rescaled</h2>
+    <p class="sub" data-sub></p>
+    <div data-body></div>
+  </section>
+  <section class="col" id="col-fullday">
+    <h2>3 · Full-day bar, fixed</h2>
+    <p class="sub" data-sub></p>
+    <div data-body></div>
+  </section>
+</main>
+<div id="log"></div>
+
+<script>
+// ---------- sample day (fictional) ----------
+const GROUPS = { A: { name:'Schedule A bells', color:'#4ea1ff' }, D: { name:'Duties', color:'#ff9f0a' } };
+const ALARMS = [
+  ['07:45','D','Gate duty'], ['08:25','A','Period 1'], ['09:20','A','Period 2'], ['10:10','D','Break duty'],
+  ['10:30','A','Period 3'], ['11:25','A','Period 4'], ['12:15','D','Lunch duty'], ['12:50','A','Period 5'],
+  ['13:45','A','Period 6'], ['14:35','A','Period 7'], ['15:25','D','Bus duty'], ['15:40','A','Staff meeting'],
+].map(([t,g,label],i) => { const [h,m]=t.split(':').map(Number); return { id:i, t:h*60+m, g, label }; });
+const FIRST = ALARMS[0].t, LAST = ALARMS[ALARMS.length-1].t, DAY_END = LAST + 30;
+const LIMIT = 8*60, LS_EXTRA = 4*60;
+
+// ---------- state ----------
+const S = {
+  now: 7*60+30,        // minutes since midnight (float)
+  playing:false, mode:'feasible', intents:true,
+  ringing:null,        // alarm currently ringing (awaiting stop/snooze)
+  handled:new Set(),   // alarm ids whose ring has fired
+  snoozeUntil:null, snoozeOf:null,
+  act:null,            // { start, ended:false, endedAt, dismissAt, snaps:{window,rescale,fullday}, restarts }
+};
+const $ = id => document.getElementById(id);
+const fmt = m => { m = Math.floor(m); return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'); };
+const fmtSec = (s) => { s=Math.max(0,Math.floor(s)); const h=Math.floor(s/3600), mm=Math.floor(s%3600/60), ss=s%60; return h ? `${h}:${String(mm).padStart(2,'0')}:${String(ss).padStart(2,'0')}` : `${mm}:${String(ss).padStart(2,'0')}`; };
+function log(msg, cls='') { const d=document.createElement('div'); d.className=cls; d.textContent=`${fmt(S.now)}  ${msg}`; $('log').prepend(d); }
+
+const nextAlarmAfter = t => ALARMS.find(a => a.t > t + 1e-9) || null;
+// The "next alarm" the activity points at: an alarm that is ringing or snoozed counts until handled.
+function pendingAt(t) {
+  if (S.snoozeUntil && S.snoozeUntil > t) return { ...S.snoozeOf, t:S.snoozeUntil, snoozed:true };
+  return ALARMS.find(a => a.t > t - 1e-9 && !S.handled.has(a.id)) || (S.ringing ? S.ringing : null);
+}
+
+// ---------- layouts: what each variant would compute at an update at time t ----------
+function layoutWindow(t) {
+  const span = +$('span').value, start = t - span*0.25, end = start + span;
+  return { start, end, stale:end };
+}
+function layoutRescale(t) { const start = Math.max(FIRST, t - 30); return { start, end:DAY_END, stale:DAY_END }; }
+function layoutFullday(t)  { return { start:FIRST, end:DAY_END, stale:DAY_END }; }
+const LAYOUTS = { window:layoutWindow, rescale:layoutRescale, fullday:layoutFullday };
+
+function snapshot(t) {
+  const next = pendingAt(t);
+  const s = {};
+  for (const k in LAYOUTS) s[k] = { at:t, next, ...LAYOUTS[k](t) };
+  return s;
+}
+
+// ---------- the update hook ----------
+function update(reason) {
+  const t = S.now;
+  if (!S.act || S.act.ended) {
+    if (t >= DAY_END) return;
+    S.act = { start:t, ended:false, restarts:0, snaps:snapshot(t) };
+    log(`Activity.request (${reason}) — activity starts; 8-hour limit at ${fmt(t+LIMIT)}`, 'u');
+    return;
+  }
+  const next = pendingAt(t);
+  // Last alarm handled: end now, keep on Lock Screen until 30 min after the last alarm.
+  if (!next) {
+    S.act.snaps = snapshot(t);
+    S.act.ended = true; S.act.endedAt = t; S.act.dismissAt = DAY_END;
+    log(`end(dismissalPolicy: .after(${fmt(DAY_END)})) (${reason}) — gone from the Dynamic Island now, stays on Lock Screen until ${fmt(DAY_END)}`, 'u');
+    return;
+  }
+  // Planned restart: if the next update (the next alarm) would fall after the 8-hour limit, restart now.
+  if (next.t > S.act.start + LIMIT - 1) {
+    const restarts = S.act.restarts + 1;
+    S.act = { start:t, ended:false, restarts, snaps:snapshot(t) };
+    log(`end + Activity.request (${reason}) — planned restart, next alarm ${fmt(next.t)} is past the 8-hour limit; new limit ${fmt(t+LIMIT)}`, 'w');
+    return;
+  }
+  S.act.snaps = snapshot(t);
+  log(`Activity.update (${reason}) — layouts re-anchored`, 'u');
+}
+
+function onStop() {
+  const a = S.ringing; if (!a) return;
+  S.ringing = null; S.handled.add(a.id); if (S.snoozeOf && S.snoozeOf.id===a.id) { S.snoozeUntil=null; S.snoozeOf=null; }
+  log(`${a.label} stopped`);
+  if (S.intents) update('stop intent'); else log('stop intent did not reach the app — no update', 'r');
+  if ($('hold').checked && !S.wasPlaying) {} else if (S.wasPlaying) setPlaying(true);
+  render();
+}
+function onSnooze() {
+  const a = S.ringing; if (!a) return;
+  S.ringing = null; S.snoozeOf = a; S.snoozeUntil = S.now + 9;
+  log(`${a.label} snoozed until ${fmt(S.snoozeUntil)} (AlarmKit's own countdown activity appears too)`);
+  if (S.intents) update('snooze intent'); else log('snooze intent did not reach the app — no update', 'r');
+  if (S.wasPlaying) setPlaying(true);
+  render();
+}
+
+// ---------- clock ----------
+function advance(dt) {
+  let target = S.now + dt;
+  // fire rings in order
+  while (true) {
+    const snoozeDue = S.snoozeUntil && S.snoozeUntil <= target && !S.ringing ? S.snoozeUntil : Infinity;
+    const a = ALARMS.find(x => !S.handled.has(x.id) && x.t <= target && !(S.ringing && S.ringing.id===x.id) && !(S.snoozeOf && S.snoozeOf.id===x.id));
+    const ringAt = Math.min(a && !S.ringing ? a.t : Infinity, snoozeDue);
+    if (ringAt === Infinity) break;
+    S.now = ringAt;
+    if (snoozeDue === ringAt) { S.ringing = S.snoozeOf; S.snoozeUntil = null; }
+    else S.ringing = a;
+    log(`⏰ ${S.ringing.label} ringing`, 'r');
+    if ($('auto').checked) { setTimeout(()=>{ if(S.ringing) onStop(); }, 250); }
+    if ($('hold').checked || $('auto').checked) { S.wasPlaying = S.playing; setPlaying(false); return; }
+    // not holding: alarm keeps ringing; mark so we don't loop on it
+    target = Math.max(target, S.now); break;
+  }
+  S.now = target;
+}
+function setPlaying(p) { S.playing = p; $('play').textContent = p ? '❚❚ Pause' : '▶ Play'; }
+let lastFrame = performance.now();
+function frame(ts) {
+  const dt = (ts - lastFrame)/1000; lastFrame = ts;
+  if (S.playing) advance(dt * +$('speed').value);
+  render();
+  requestAnimationFrame(frame);
+}
+
+// ---------- rendering ----------
+function barHTML(L, t, { past } = {}) {
+  const span = L.end - L.start;
+  const pos = m => ((m - L.start)/span*100);
+  const fillPct = Math.max(0, Math.min(100, pos(t)));
+  let h = `<div class="bar"><span class="edge l">${fmt(L.start)}</span><span class="edge r">${fmt(L.end)}</span>`;
+  h += `<div class="track"><div class="fill" style="width:${fillPct}%"></div></div>`;
+  const vis = ALARMS.filter(a => a.t >= L.start && a.t <= L.end);
+  const showLabels = vis.length <= 6;
+  for (const a of vis) {
+    const p = pos(a.t);
+    const isPast = past(a);
+    h += `<div class="tick ${isPast?'past':''}" style="left:${p}%;background:${GROUPS[a.g].color}" title="${a.label} ${fmt(a.t)}"></div>`;
+    if (showLabels && p > 8 && p < 92) h += `<span class="tlabel" style="left:${p}%">${fmt(a.t)}</span>`;
+  }
+  return h + '</div>';
+}
+
+function renderVariant(key) {
+  const col = $('col-'+key), body = col.querySelector('[data-body]'), t = S.now, act = S.act;
+  const SUBS = {
+    window: S.mode==='feasible'
+      ? 'Fixed window, a quarter behind and three quarters ahead of the last update. Fill = now. Re-centres only at stop/snooze; if the fill reaches the end first, the pre-armed stale look takes over.'
+      : 'As asked: the window slides continuously with now fixed a quarter in. Needs a server.',
+    rescale: S.mode==='feasible'
+      ? 'Spans 30 min before the last update to the end of the day. Rescales in a step at each stop/snooze; between them the fill moves.'
+      : 'As asked: shrinks continuously to cover the rest of the day. Needs a server.',
+    fullday: 'Whole day, first alarm to 30 min after the last, never rescales. Fill = now. Only the headline needs updates; the bar is right even if no intent ever runs.',
+  };
+  col.querySelector('[data-sub]').textContent = SUBS[key];
+
+  // ---- decide what is on screen ----
+  let lsHTML, island = null;
+  if (!act) {
+    lsHTML = `<div class="ls"><div class="none">${t < FIRST ? 'No Live Activity yet: it appears when the first alarm is stopped or snoozed.' : S.intents ? 'No Live Activity: the first alarm has not been stopped or snoozed.' : 'No Live Activity: without the intent, it can only be started by opening the app.'}</div></div>`;
+  } else {
+    const hardEnd = act.start + LIMIT;
+    const lsGone = act.ended ? t >= act.dismissAt : t >= act.start + LIMIT + LS_EXTRA;
+    const systemEnded = !act.ended && t >= hardEnd;
+    if (lsGone || t >= DAY_END && act.ended) {
+      lsHTML = `<div class="ls"><div class="none">Live Activity dismissed.</div></div>`;
+    } else {
+      const snap = act.snaps[key];
+      const L = S.mode === 'asked' ? { ...LAYOUTS[key](t), at:t, next:pendingAt(t) } : snap;
+      const next = S.mode === 'asked' ? pendingAt(t) : snap.next;
+      const stale = S.mode === 'feasible' && t >= L.stale && !act.ended;
+      const frozen = act.ended || systemEnded;
+      // Timer text: Text(next.t, style:.timer) counts down, then UP once the date passes.
+      let head, headNote;
+      if (!next) { head = 'Done'; headNote = 'for today'; }
+      else {
+        const secs = (next.t - t)*60;
+        head = fmtSec(Math.abs(secs)); headNote = secs >= 0 ? 'until next' : 'since it was due';
+      }
+      const pastFn = a => S.mode==='asked' ? a.t <= t : (a.t <= L.at && S.handled.has(a.id)) || a.t < L.at;
+      lsHTML = `<div class="ls ${frozen?'ended':''}">
+        <div class="top"><div class="head">${head}<small>${headNote}</small></div>
+        <div class="next">${next ? `<b><span class="dot" style="background:${GROUPS[next.g].color}"></span>${next.label}${next.snoozed?' (snoozed)':''}</b>${fmt(next.t)}` : `last alarm ${fmt(LAST)}`}</div></div>
+        ${stale && key==='window' ? `<div class="stale">Window passed with no update. Next: ${next ? next.label+' at '+fmt(next.t) : '—'}</div>` : barHTML(L, t, { past:pastFn })}
+        ${stale && key!=='window' ? `<div class="stale">Day over</div>` : ''}
+        ${act.ended ? `<div class="note">Ended after the last alarm; leaves the Lock Screen at ${fmt(act.dismissAt)}.</div>` : ''}
+        ${systemEnded ? `<div class="note">⚠ Hit the 8-hour limit at ${fmt(hardEnd)} with no restart: frozen on the Lock Screen until ${fmt(hardEnd+LS_EXTRA)}.</div>` : ''}
+      </div>`;
+      if (!frozen) island = { L, next, head, headNote, stale, pastFn };
+    }
+  }
+
+  let h = `<div class="lbl">Lock Screen</div><div class="wall">${lsHTML}</div>`;
+  h += `<div class="lbl">Dynamic Island · expanded</div>`;
+  if (island) {
+    const { L, next, head, headNote, stale, pastFn } = island;
+    h += `<div class="di-exp"><div class="top"><span>${next ? `<span class="dot" style="background:${GROUPS[next.g].color}"></span>${next.label} · ${fmt(next.t)}` : 'Done'}</span><span class="head">${head}</span></div>
+      ${stale && key==='window' ? `<div class="stale">Window passed. Next ${next?fmt(next.t):''}</div>` : barHTML(L, t, { past:pastFn })}</div>`;
+    h += `<div class="lbl">Dynamic Island · compact and minimal</div><div class="di-row">
+      <div class="di-compact"><span><span class="dot" style="background:${next?GROUPS[next.g].color:'#888'}"></span>${next?fmt(next.t):''}</span><span class="cam"></span><span>${head}</span></div>
+      <div class="di-min" title="Minimal: shown when another app's activity shares the island">${next ? Math.max(0,Math.ceil(next.t - t))+'′' : '✓'}</div></div>`;
+    if (S.snoozeUntil && S.snoozeUntil > t) h += `<div class="gone">While snoozed, AlarmKit's own snooze countdown activity is also live; which one gets the island is undocumented (device test).</div>`;
+  } else {
+    h += `<div class="gone">${S.act ? 'Not in the Dynamic Island (activity ended).' : 'Nothing.'}</div>`;
+  }
+  if (S.act && S.mode==='feasible') {
+    const sn = S.act.snaps[key];
+    h += `<div class="snap">last update ${fmt(sn.at)} · layout ${fmt(sn.start)}–${fmt(sn.end)} · stale at ${fmt(sn.stale)}${S.act.restarts?` · restarts ${S.act.restarts}`:''}</div>`;
+  }
+  body.innerHTML = h;
+}
+
+function render() {
+  $('clock').textContent = fmt(S.now) + ':' + String(Math.floor((S.now%1)*60)).padStart(2,'0');
+  $('scrub').value = S.now;
+  $('stop').disabled = $('snooze').disabled = !S.ringing;
+  $('stop').className = S.ringing ? 'ring' : '';
+  $('snooze').className = S.ringing ? 'snz' : '';
+  $('stop').textContent = S.ringing ? `Stop ${S.ringing.label}` : 'Stop';
+  for (const k of ['window','rescale','fullday']) renderVariant(k);
+}
+
+// ---------- wiring ----------
+$('play').onclick = () => setPlaying(!S.playing);
+$('stop').onclick = onStop;
+$('snooze').onclick = onSnooze;
+$('open').onclick = () => { log('App opened'); update('app foreground'); render(); };
+$('intents').onchange = e => { S.intents = e.target.checked; };
+$('span').onchange = () => log(`Window span set to ${$('span').value} min (takes effect at the next update)`);
+$('scrub').oninput = e => {
+  const v = +e.target.value;
+  if (v > S.now) advance(v - S.now);
+  else { reset(); advance(v - S.now); }
+  render();
+};
+document.querySelectorAll('#mode button').forEach(b => b.onclick = () => {
+  S.mode = b.dataset.v; document.querySelectorAll('#mode button').forEach(x => x.classList.toggle('on', x===b));
+});
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input,select,textarea')) return;
+  if (e.key===' ') { e.preventDefault(); setPlaying(!S.playing); }
+  if (e.key==='s' && S.ringing) onStop();
+  if (e.key==='z' && S.ringing) onSnooze();
+});
+function reset() {
+  Object.assign(S, { now:7*60+30, ringing:null, handled:new Set(), snoozeUntil:null, snoozeOf:null, act:null });
+  $('log').innerHTML=''; log('Day reset');
+}
+reset();
+log(`Sample day: ${ALARMS.length} alarms ${fmt(FIRST)}–${fmt(LAST)}; activity would end ${fmt(DAY_END)} (${((DAY_END-FIRST)/60).toFixed(1)} h after the first alarm). Ending at the last alarm with a delayed dismissal keeps it inside 8 h; a late snooze forces a restart.`);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
