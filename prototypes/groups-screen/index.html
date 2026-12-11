@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE, throwaway. Wayfinder ticket: "How the groups and alarms screen looks and behaves".
+  Three structurally different variants of the main alarm-groups screen, switchable with ?variant=A|B|C,
+  the floating bar, or the ← → keys. Open this file in a browser; nothing is saved.
+  The side panel fakes "today" and "now" and shows which alarms would fire, so the rules from
+  "Who wins between the calendar and manual switches" can be checked against what each screen shows.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Groups screen prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="claude:search" content="A throwaway prototype of an iPhone alarm app's main screen, where alarms are organised into coloured groups switched on and off by a school timetable. Flip between four layouts (Clock-style sections, a today agenda, schedule tiles, and sections with the agenda on top) with a floating switcher, toggle groups and alarms, set one-time skips, and fake the day and time in a side panel. Resembles an iOS Clock alarms list mock-up.">
+<style>
+  :root { --bg:#000; --card:#1c1c1e; --card2:#2c2c2e; --sep:#38383a; --text:#fff; --dim:#8e8e93; --dim2:#636366; --green:#30d158; --blue:#0a84ff; --orange:#ff9f0a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#3a3a3c; font:15px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color:var(--text); display:flex; gap:28px; justify-content:center; align-items:flex-start; flex-wrap:wrap; padding:24px 24px 90px; }
+  .phone { width:390px; height:844px; background:var(--bg); border-radius:48px; border:10px solid #111; overflow:hidden; position:relative; box-shadow:0 20px 60px rgba(0,0,0,.5); flex:none; }
+  .screen { position:absolute; inset:0; overflow-y:auto; padding:54px 16px 40px; }
+  .statusbar { position:absolute; top:0; left:0; right:0; height:46px; display:flex; justify-content:space-between; padding:16px 30px 0; font-weight:600; font-size:15px; z-index:5; background:linear-gradient(#000 70%, transparent); }
+  h1 { font-size:34px; margin:4px 0 10px; letter-spacing:.3px; }
+  h2 { font-size:13px; text-transform:uppercase; color:var(--dim); font-weight:500; margin:22px 4px 6px; letter-spacing:.3px; display:flex; justify-content:space-between; align-items:center; }
+  .card { background:var(--card); border-radius:12px; overflow:hidden; }
+  .row { display:flex; align-items:center; gap:10px; padding:10px 14px; border-top:.5px solid var(--sep); min-height:52px; }
+  .row:first-child { border-top:none; }
+  .grow { flex:1; min-width:0; }
+  .time { font-size:30px; font-weight:300; font-variant-numeric:tabular-nums; letter-spacing:-.5px; }
+  .time.sm { font-size:22px; }
+  .sub { color:var(--dim); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .faded { opacity:.38; }
+  .struck .time { text-decoration:line-through; text-decoration-thickness:1.5px; }
+  .dot { width:10px; height:10px; border-radius:50%; flex:none; }
+  .bar { width:4px; align-self:stretch; border-radius:2px; flex:none; }
+  .badge { font-size:11px; font-weight:600; padding:2px 6px; border-radius:6px; background:var(--card2); color:var(--dim); white-space:nowrap; }
+  .badge.today { background:rgba(48,209,88,.18); color:var(--green); }
+  .badge.skip { background:rgba(255,159,10,.18); color:var(--orange); }
+  .badge.notcalled { background:transparent; border:1px dashed var(--dim2); color:var(--dim); }
+  .sw { width:51px; height:31px; border-radius:16px; background:#39393d; border:none; position:relative; cursor:pointer; flex:none; padding:0; transition:background .15s; }
+  .sw::after { content:""; position:absolute; top:2px; left:2px; width:27px; height:27px; border-radius:50%; background:#fff; transition:left .15s; box-shadow:0 2px 4px rgba(0,0,0,.3); }
+  .sw.on { background:var(--green); }
+  .sw.on::after { left:22px; }
+  .sw.small { transform:scale(.8); }
+  .btn { background:none; border:none; color:var(--blue); font:inherit; cursor:pointer; padding:4px 6px; }
+  .btn.pill { background:var(--card2); border-radius:14px; padding:5px 11px; font-size:13px; color:var(--text); }
+  .btn.warn { color:var(--orange); }
+  .more { color:var(--dim); font-size:20px; padding:0 4px; }
+  .actions { display:flex; gap:8px; padding:8px 14px 10px 28px; background:#161618; border-top:.5px solid var(--sep); flex-wrap:wrap; }
+  .hero { background:var(--card); border-radius:16px; padding:14px 16px; display:flex; gap:12px; align-items:center; }
+  .master { display:flex; align-items:center; gap:10px; background:var(--card); border-radius:12px; padding:10px 14px; margin-bottom:10px; }
+  .master.off { background:rgba(255,69,58,.15); }
+  .chev { color:var(--dim2); font-size:13px; width:14px; text-align:center; }
+  /* variant B */
+  .days { display:flex; gap:6px; overflow-x:auto; margin:8px 0 4px; padding-bottom:2px; }
+  .daychip { flex:none; background:var(--card); border-radius:10px; padding:6px 10px; text-align:center; cursor:pointer; border:1px solid transparent; }
+  .daychip.sel { border-color:var(--blue); }
+  .daychip b { display:block; font-size:13px; }
+  .daychip span { font-size:11px; color:var(--dim); }
+  .nowline { display:flex; align-items:center; gap:6px; color:#ff453a; font-size:12px; font-weight:600; padding:2px 14px; }
+  .nowline::after { content:""; flex:1; height:1px; background:#ff453a; }
+  .chips { display:flex; flex-direction:column; gap:8px; }
+  .gchip { display:flex; align-items:center; gap:10px; background:var(--card); border-radius:12px; padding:8px 12px; }
+  /* variant C */
+  .tiles { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .tile { border-radius:16px; padding:12px; min-height:118px; display:flex; flex-direction:column; gap:4px; cursor:pointer; position:relative; }
+  .tile .name { font-weight:600; font-size:16px; line-height:1.2; }
+  .tile .sw { position:absolute; right:10px; bottom:10px; }
+  .navback { color:var(--blue); cursor:pointer; margin:0 0 6px; display:inline-block; }
+  .palette { display:flex; gap:10px; padding:12px 14px; flex-wrap:wrap; }
+  .swatch { width:28px; height:28px; border-radius:50%; cursor:pointer; border:3px solid transparent; }
+  .swatch.sel { border-color:#fff; }
+  /* side panel + switcher */
+  .panel { width:340px; background:#1c1c1e; border-radius:14px; padding:14px 16px; font-size:13px; flex:none; }
+  .panel h3 { margin:14px 0 6px; font-size:12px; text-transform:uppercase; color:var(--dim); letter-spacing:.4px; }
+  .panel h3:first-child { margin-top:0; }
+  .panel select { width:100%; background:#2c2c2e; color:#fff; border:none; border-radius:8px; padding:6px; font:inherit; }
+  .panel .line { display:flex; gap:6px; align-items:baseline; padding:2px 0; }
+  .panel code { color:#ffd60a; }
+  .panel .q { color:var(--dim); line-height:1.45; }
+  .switcher { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#ffd60a; color:#000; border-radius:999px; display:flex; align-items:center; gap:4px; padding:6px 8px; box-shadow:0 6px 24px rgba(0,0,0,.5); font-weight:600; z-index:100; }
+  .switcher button { background:#000; color:#ffd60a; border:none; border-radius:50%; width:30px; height:30px; font-size:16px; cursor:pointer; }
+  .switcher span { padding:0 12px; min-width:250px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="phone"><div class="statusbar"><span id="clock">8:17</span><span>●●● ▮</span></div><div class="screen" id="screen"></div></div>
+<div class="panel" id="panel"></div>
+<div class="switcher"><button id="prev">←</button><span id="vlabel"></span><button id="next">→</button></div>
+
+<script>
+// ---------- fake data ----------
+const PALETTE = { Red:'#ff453a', Orange:'#ff9f0a', Yellow:'#ffd60a', Green:'#30d158', Mint:'#66d4cf', Teal:'#40c8e0', Blue:'#0a84ff', Indigo:'#5e5ce6', Purple:'#bf5af2', Pink:'#ff375f' };
+const PATTERN = ['A','A','A','B','B','B']; // cycle day 1..6 -> schedule
+const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const m = s => { const [h,mm] = s.split(':').map(Number); return h*60+mm; };
+const fmt = n => `${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`;
+let uid = 0;
+const al = (t, label, on=true, snooze=false) => ({ id:'a'+(++uid), t:m(t), label, on, snooze });
+
+const state = {
+  master: { on:true, mode:null },               // mode: 'tomorrow' | 'forever'
+  schedules: { A:['acore','duty'], B:['bcore','duty'] },  // which groups each schedule switches on
+  groups: [
+    { id:'wake', name:'Wake up', color:'Purple', on:true, alarms:[ al('6:15','',true,true), al('6:25','Leave the house') ] },
+    { id:'acore', name:'A day', color:'Blue', on:true, alarms:[
+      al('7:55','Briefing'), al('8:40','Period 1'), al('9:35','Period 2'), al('10:30','Break ends'), al('10:50','Period 3'),
+      al('11:45','Period 4'), al('12:40','Lunch', false), al('13:25','Period 5'), al('14:20','Period 6'), al('15:15','End of day') ] },
+    { id:'bcore', name:'B day', color:'Orange', on:true, alarms:[
+      al('8:00','Registration'), al('8:30','Period 1'), al('9:30','Period 2'), al('10:30','Period 3'), al('11:40','Period 4'),
+      al('12:50','Lunch'), al('13:30','Period 5'), al('14:30','Period 6') ] },
+    { id:'duty', name:'Duties', color:'Green', on:true, alarms:[ al('10:20','Yard duty'), al('12:35','Canteen duty') ] },
+    { id:'gym', name:'Gym', color:'Pink', on:false, alarms:[ al('17:30','') ] },
+  ],
+  skips: { alarm:{}, group:{} },   // id -> day index the skip belongs to
+  scenario: 0, now: m('8:17'),
+  ui: { variant:'A', open:{}, menu:null, collapsed:{ notToday:true }, bDay:0, cGroup:null, masterAsk:false },
+};
+const SCENARIOS = [
+  { name:'Thu, cycle Day 3 (Schedule A)', dow:4, cycle:3, skip:false },
+  { name:'Mon, cycle Day 5 (Schedule B)', dow:1, cycle:5, skip:false },
+  { name:'Sat (weekend, next work day is Day 4)', dow:6, cycle:4, skip:false },
+  { name:'Wed, skip day (next work day is Day 1)', dow:3, cycle:1, skip:true },
+];
+const NOWS = ['6:00','8:17','12:45','15:30','18:00'];
+
+// ---------- rules (from the closed tickets) ----------
+function days(n=8) {
+  const sc = SCENARIOS[state.scenario]; let c = sc.cycle; const out = [];
+  for (let d=0; d<n; d++) {
+    const dow = (sc.dow + d) % 7, weekday = dow>=1 && dow<=5, skip = d===0 && sc.skip;
+    const day = { i:d, dow, name: d===0 ? 'Today' : d===1 ? 'Tomorrow' : DOW[dow], short: DOW[dow], work: weekday && !skip, skip, cycle:null, sched:null };
+    if (day.work) { day.cycle = c; day.sched = PATTERN[c-1]; c = c % 6 + 1; }
+    out.push(day);
+  }
+  return out;
+}
+const G = id => state.groups.find(g => g.id===id);
+const usedBy = g => Object.keys(state.schedules).filter(s => state.schedules[s].includes(g.id));
+const isIndependent = g => usedBy(g).length === 0;
+const calledFor = (g, day) => isIndependent(g) || (day.sched && usedBy(g).includes(day.sched));
+const masterSilences = d => !state.master.on && (state.master.mode==='forever' || d===0);
+// would it fire, ignoring one-time skips
+function wouldFire(a, g, day) {
+  if (masterSilences(day.i) || !g.on || !a.on || !calledFor(g, day)) return false;
+  return day.i > 0 || a.t > state.now;
+}
+const skipped = (a, g, d) => state.skips.alarm[a.id]===d || state.skips.group[g.id]===d;
+const fires = (a, g, day) => wouldFire(a, g, day) && !skipped(a, g, day.i);
+function nearestAlarmDay(a, g) { return days().find(day => wouldFire(a, g, day)); }
+function nearestGroupDay(g) { return days().find(day => g.alarms.some(a => wouldFire(a, g, day))); }
+function nextFiring() {
+  for (const day of days()) {
+    const list = state.groups.flatMap(g => g.alarms.filter(a => fires(a, g, day)).map(a => ({ a, g, day }))).sort((x,y) => x.a.t-y.a.t);
+    if (list.length) return list[0];
+  }
+  return null;
+}
+function nextDayCalled(g) { return days().find(day => calledFor(g, day) && day.i>0); }
+function inText(x) {
+  if (!x) return 'No alarms ahead';
+  if (x.day.i===0) { const d = x.a.t - state.now; return d < 60 ? `in ${d} min` : `in ${Math.floor(d/60)} h ${d%60} min`; }
+  return x.day.name;
+}
+const schedTag = g => { const u = usedBy(g); return u.length===0 ? 'Every day' : u.length===2 ? 'A + B' : 'Schedule ' + u[0]; };
+const labelOf = (a, g) => a.label || g.name;
+// clean up skips that no longer point at the nearest firing (used up / switched off)
+function skipTarget(kind, id) { return state.skips[kind][id]; }
+
+// ---------- actions ----------
+function act(name, arg) {
+  const u = state.ui;
+  switch (name) {
+    case 'master':
+      if (state.master.on) { u.masterAsk = true; } else { state.master = { on:true, mode:null }; }
+      break;
+    case 'masterOff': state.master = { on:false, mode:arg }; u.masterAsk = false; break;
+    case 'masterCancel': u.masterAsk = false; break;
+    case 'group': { const g = G(arg); g.on = !g.on; break; }
+    case 'alarm': { const [gid, aid] = arg.split('|'); const a = G(gid).alarms.find(x => x.id===aid); a.on = !a.on; break; }
+    case 'menu': u.menu = u.menu===arg ? null : arg; break;
+    case 'skipAlarm': { const [gid, aid] = arg.split('|'); const g = G(gid), a = g.alarms.find(x => x.id===aid); const d = nearestAlarmDay(a, g); if (d) state.skips.alarm[aid] = d.i; u.menu = null; break; }
+    case 'unskipAlarm': delete state.skips.alarm[arg.split('|')[1]]; u.menu = null; break;
+    case 'skipGroup': { const d = nearestGroupDay(G(arg)); if (d) state.skips.group[arg] = d.i; u.menu = null; break; }
+    case 'unskipGroup': delete state.skips.group[arg]; u.menu = null; break;
+    case 'collapse': u.collapsed[arg] = !u.collapsed[arg]; break;
+    case 'bDay': u.bDay = +arg; break;
+    case 'open': u.cGroup = arg; u.menu = null; break;
+    case 'back': u.cGroup = null; break;
+    case 'color': { const [gid, c] = arg.split('|'); G(gid).color = c; break; }
+    case 'useBy': { // cycle a group's schedule use: none -> A -> B -> A+B -> none
+      const g = G(arg), u2 = usedBy(g).join('');
+      const nextUse = { '':['A'], 'A':['B'], 'B':['A','B'], 'AB':[] }[u2];
+      for (const s of ['A','B']) { const l = state.schedules[s]; const i = l.indexOf(g.id); if (i>=0) l.splice(i,1); if (nextUse.includes(s)) l.push(g.id); }
+      break; }
+  }
+  render();
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  e.stopPropagation(); act(el.dataset.act, el.dataset.arg);
+});
+
+// ---------- shared bits ----------
+const sw = (on, actName, arg, cls='') => `<button class="sw ${on?'on':''} ${cls}" data-act="${actName}" data-arg="${arg}"></button>`;
+const col = g => PALETTE[g.color];
+function skipBadgeAlarm(a, g) {
+  const d = state.skips.alarm[a.id] ?? state.skips.group[g.id];
+  if (d === undefined) return '';
+  const dd = days()[d]; return `<span class="badge skip">Skipped ${dd.i===0?'today':dd.i===1?'tomorrow':dd.short}${state.skips.group[g.id]===d && state.skips.alarm[a.id]===undefined ? ' (group)' : ''}</span>`;
+}
+function alarmMenu(a, g) {
+  const key = g.id+'|'+a.id;
+  if (state.ui.menu !== key) return '';
+  const has = state.skips.alarm[a.id] !== undefined;
+  const target = nearestAlarmDay(a, g);
+  return `<div class="actions">${has ? `<button class="btn pill" data-act="unskipAlarm" data-arg="${key}">Undo skip</button>`
+    : target ? `<button class="btn pill warn" data-act="skipAlarm" data-arg="${key}">Skip ${target.i===0?'today':target.i===1?'tomorrow':target.short}'s ${fmt(a.t)}</button>` : `<span class="sub">Nothing ahead to skip</span>`}
+    <button class="btn pill">Edit</button>${a.snooze ? '<span class="sub">Snooze 9 min</span>' : ''}</div>`;
+}
+function groupMenu(g) {
+  if (state.ui.menu !== 'g:'+g.id) return '';
+  const has = state.skips.group[g.id] !== undefined, target = nearestGroupDay(g);
+  return `<div class="actions">${has ? `<button class="btn pill" data-act="unskipGroup" data-arg="${g.id}">Undo group skip</button>`
+    : target ? `<button class="btn pill warn" data-act="skipGroup" data-arg="${g.id}">Skip whole group ${target.i===0?'today':target.i===1?'tomorrow':'on '+target.short}</button>` : `<span class="sub">Nothing ahead to skip</span>`}
+    <button class="btn pill">Add alarm</button><button class="btn pill">Edit group</button></div>`;
+}
+function masterBlock() {
+  const ms = state.master;
+  const sub = ms.on ? 'All alarms can ring' : ms.mode==='tomorrow' ? 'Silenced until midnight' : 'Every alarm silenced';
+  let h = `<div class="master ${ms.on?'':'off'}"><div class="grow"><div style="font-weight:600">All alarms</div><div class="sub">${sub}</div></div>${sw(ms.on,'master','')}</div>`;
+  if (state.ui.masterAsk) h += `<div class="card" style="margin:-4px 0 10px"><div class="row"><div class="grow sub">Silence every alarm…</div></div>
+    <div class="row"><button class="btn" data-act="masterOff" data-arg="tomorrow">Until tomorrow</button><button class="btn" data-act="masterOff" data-arg="forever">Until I turn it back on</button><button class="btn" data-act="masterCancel" style="color:var(--dim)">Cancel</button></div></div>`;
+  return h;
+}
+function todayLine() {
+  const d = days()[0];
+  if (d.skip) return 'Today is a skip day · no schedule';
+  if (!d.work) return `${DOW[d.dow]} · no schedule`;
+  return `Day ${d.cycle} · Schedule ${d.sched}`;
+}
+
+// ---------- Variant A: Clock-style sections, groups as collapsible lists ----------
+function alarmRowA(a, g) {
+  const today = days()[0];
+  const passed = calledFor(g, today) && a.t <= state.now;
+  const live = g.on && a.on && !masterSilences(0);
+  const key = g.id+'|'+a.id;
+  return `<div class="row ${!live?'faded':''} ${(state.skips.alarm[a.id] ?? state.skips.group[g.id]) !== undefined ? 'struck':''}" data-act="menu" data-arg="${key}" style="cursor:pointer">
+    <div class="grow"><div class="time sm">${fmt(a.t)}${passed && live ? ' <span class="sub">rang</span>':''}</div><div class="sub">${a.label || '<i>no label</i>'}${a.snooze?' · snooze':''}</div></div>
+    ${skipBadgeAlarm(a,g)}${sw(a.on,'alarm',key,'small')}</div>${alarmMenu(a,g)}`;
+}
+function groupBlockA(g, ctx, pre='') {
+  const open = pre ? !!state.ui.collapsed[pre+g.id] : !state.ui.collapsed[g.id];
+  const onCount = g.alarms.filter(a => a.on).length;
+  const nd = nextDayCalled(g);
+  const status = ctx==='not' ? `<span class="badge notcalled">Not today · next ${nd ? nd.name + (nd.cycle?` (Day ${nd.cycle})`:'') : '—'}</span>`
+    : state.skips.group[g.id]!==undefined ? `<span class="badge skip">Group skipped ${days()[state.skips.group[g.id]].i===0?'today':days()[state.skips.group[g.id]].name.toLowerCase()}</span>` : '';
+  return `<div class="card" style="margin-bottom:10px">
+    <div class="row" style="gap:10px"><div class="bar" style="background:${col(g)}"></div>
+      <span class="chev" data-act="collapse" data-arg="${pre+g.id}" style="cursor:pointer">${open?'▾':'▸'}</span>
+      <div class="grow" data-act="menu" data-arg="g:${g.id}" style="cursor:pointer"><div style="font-weight:600;font-size:17px">${g.name}</div>
+        <div class="sub">${schedTag(g)} · ${onCount} of ${g.alarms.length} on</div>${status}</div>
+      ${sw(g.on,'group',g.id)}</div>
+    ${groupMenu(g)}
+    ${open ? `<div class="${g.on?'':'faded'}">${g.alarms.slice().sort((x,y)=>x.t-y.t).map(a => alarmRowA(a,g)).join('')}</div>` : ''}
+  </div>`;
+}
+function variantA() {
+  const today = days()[0], nx = nextFiring();
+  const todayGroups = state.groups.filter(g => !isIndependent(g) && calledFor(g, today));
+  const indep = state.groups.filter(isIndependent);
+  const notToday = state.groups.filter(g => !isIndependent(g) && !calledFor(g, today));
+  return `<h1>Alarms</h1>${masterBlock()}
+    <div class="hero">${nx ? `<div class="bar" style="background:${col(nx.g)}"></div><div class="grow"><div class="sub">Next alarm · ${inText(nx)}</div><div class="time">${fmt(nx.a.t)}</div><div class="sub">${labelOf(nx.a,nx.g)} · ${nx.g.name}</div></div>` : `<div class="sub">No alarms ahead</div>`}</div>
+    <h2><span>Today · ${todayLine()}</span></h2>
+    ${todayGroups.length ? todayGroups.map(g => groupBlockA(g,'today')).join('') : `<div class="card"><div class="row sub">No schedule groups today</div></div>`}
+    <h2><span>Every day</span></h2>${indep.map(g => groupBlockA(g,'indep')).join('')}
+    <h2 data-act="collapse" data-arg="notToday" style="cursor:pointer"><span>${state.ui.collapsed.notToday?'▸':'▾'} Not called for today (${notToday.length})</span></h2>
+    ${state.ui.collapsed.notToday ? '' : notToday.map(g => groupBlockA(g,'not')).join('')}`;
+}
+
+// ---------- Variant D: A's header and group sections, with B's agenda as the first section ----------
+function variantD() {
+  const today = days()[0], nx = nextFiring();
+  const todayGroups = state.groups.filter(g => !isIndependent(g) && calledFor(g, today));
+  const indep = state.groups.filter(isIndependent);
+  const notToday = state.groups.filter(g => !isIndependent(g) && !calledFor(g, today));
+  return `<h1>Alarms</h1>${masterBlock()}
+    <div class="hero">${nx ? `<div class="bar" style="background:${col(nx.g)}"></div><div class="grow"><div class="sub">Next alarm · ${inText(nx)}</div><div class="time">${fmt(nx.a.t)}</div><div class="sub">${labelOf(nx.a,nx.g)} · ${nx.g.name}</div></div>` : `<div class="sub">No alarms ahead</div>`}</div>
+    ${agendaB()}
+    <h2 style="margin-top:28px"><span>Groups · called for today</span></h2>
+    ${todayGroups.length ? todayGroups.map(g => groupBlockA(g,'today','D')).join('') : `<div class="card"><div class="row sub">No schedule groups today</div></div>`}
+    <h2><span>Every day</span></h2>${indep.map(g => groupBlockA(g,'indep','D')).join('')}
+    <h2 data-act="collapse" data-arg="notToday" style="cursor:pointer"><span>${state.ui.collapsed.notToday?'▸':'▾'} Not called for today (${notToday.length})</span></h2>
+    ${state.ui.collapsed.notToday ? '' : notToday.map(g => groupBlockA(g,'not','D')).join('')}`;
+}
+
+// ---------- Variant B: agenda first (one merged day list), groups as a switch strip below ----------
+function agendaB() {
+  const ds = days(), day = ds[state.ui.bDay];
+  const rows = state.groups.filter(g => calledFor(g, day)).flatMap(g => g.alarms.map(a => ({a,g}))).sort((x,y) => x.a.t-y.a.t);
+  let nowDrawn = day.i>0;
+  const list = rows.map(({a,g}) => {
+    let pre = '';
+    if (!nowDrawn && a.t > state.now) { nowDrawn = true; pre = `<div class="nowline">Now ${fmt(state.now)}</div>`; }
+    const key = g.id+'|'+a.id, past = day.i===0 && a.t <= state.now;
+    const isSkip = skipped(a, g, day.i), f = fires(a, g, day);
+    const why = !g.on ? 'group off' : masterSilences(day.i) ? 'all alarms off' : '';
+    return `${pre}<div class="row ${(!f && !past) || past ? 'faded':''} ${isSkip?'struck':''}" data-act="menu" data-arg="${key}" style="cursor:pointer">
+      <div class="bar" style="background:${col(g)}"></div>
+      <div class="grow"><div class="time sm">${fmt(a.t)}</div><div class="sub">${labelOf(a,g)} · ${g.name}${why?' · '+why:''}</div></div>
+      ${isSkip ? skipBadgeAlarm(a,g) : ''}${sw(a.on,'alarm',key,'small')}</div>${alarmMenu(a,g)}`;
+  }).join('') + (!nowDrawn ? `<div class="nowline">Now ${fmt(state.now)}</div>` : '');
+  return `<div class="days">${ds.slice(0,7).map(d => `<div class="daychip ${d.i===state.ui.bDay?'sel':''}" data-act="bDay" data-arg="${d.i}"><b>${d.i===0?'Today':d.short}</b><span>${d.skip?'skip day':d.work?`Day ${d.cycle} · ${d.sched}`:'weekend'}</span></div>`).join('')}</div>
+    <h2><span>${day.name} · ${day.skip?'skip day':day.work?`Day ${day.cycle} · Schedule ${day.sched}`:'no schedule'}</span><span>${rows.filter(r=>fires(r.a,r.g,day)).length} to ring</span></h2>
+    <div class="card">${list || '<div class="row sub">No alarms</div>'}</div>`;
+}
+function variantB() {
+  const ds = days(), day = ds[state.ui.bDay], nx = nextFiring();
+  const chips = state.groups.map(g => {
+    const called = calledFor(g, day);
+    return `<div class="gchip ${called?'':'faded'}" data-act="menu" data-arg="g:${g.id}" style="cursor:pointer"><div class="dot" style="background:${col(g)}"></div>
+      <div class="grow"><b>${g.name}</b> <span class="sub">${schedTag(g)}${called?'':' · not '+(day.i===0?'today':'this day')}</span>
+      ${state.skips.group[g.id]!==undefined ? '<br>'+`<span class="badge skip">skipped ${ds[state.skips.group[g.id]].name.toLowerCase()}</span>`:''}</div>${sw(g.on,'group',g.id,'small')}</div>${groupMenu(g)}`;
+  }).join('');
+  return `<h1>Today</h1>${masterBlock()}
+    <div class="hero" style="flex-direction:column;align-items:flex-start;gap:2px">${nx ? `<div class="sub">Next · ${labelOf(nx.a,nx.g)} · ${nx.g.name}</div><div style="display:flex;align-items:baseline;gap:10px"><span class="time" style="font-size:44px">${fmt(nx.a.t)}</span><span style="color:${col(nx.g)};font-weight:600">${inText(nx)}</span></div>` : '<div class="sub">No alarms ahead</div>'}</div>
+    ${agendaB()}
+    <h2><span>Groups</span><button class="btn" style="font-size:13px">Edit</button></h2><div class="chips">${chips}</div>`;
+}
+
+// ---------- Variant C: tiles grouped by schedule, tap through to a group ----------
+function tileC(g) {
+  const today = days()[0];
+  const called = calledFor(g, today);
+  const nx = g.on ? days().map(d => ({ d, a: g.alarms.find(a => fires(a,g,d)) })).find(x => x.a) : null;
+  const first = nx ? g.alarms.filter(a => fires(a,g,nx.d)).sort((x,y)=>x.t-y.t)[0] : null;
+  const line = !g.on ? 'Off' : first ? `Next ${fmt(first.t)}${nx.d.i===0?'':' '+nx.d.short}` : 'Nothing ahead';
+  return `<div class="tile ${g.on?'':'faded'}" data-act="open" data-arg="${g.id}" style="background:linear-gradient(160deg, ${col(g)}55, ${col(g)}18); border:1px solid ${col(g)}66">
+    <div class="name">${g.name}</div><div class="sub" style="color:#ddd">${line}</div>
+    <div class="sub">${g.alarms.filter(a=>a.on).length} alarms</div>
+    ${!called && !isIndependent(g) ? '<span class="badge notcalled" style="align-self:flex-start">Not today</span>' : ''}
+    ${state.skips.group[g.id]!==undefined ? `<span class="badge skip" style="align-self:flex-start">Skipped ${days()[state.skips.group[g.id]].name.toLowerCase()}</span>`:''}
+    ${sw(g.on,'group',g.id)}</div>`;
+}
+function variantC() {
+  const today = days()[0];
+  if (state.ui.cGroup) return detailC(G(state.ui.cGroup));
+  const nx = nextFiring();
+  const sec = (title, list, isToday) => list.length ? `<h2><span>${title}</span>${isToday?'<span class="badge today">Today</span>':''}</h2><div class="tiles">${list.map(tileC).join('')}</div>` : '';
+  const only = s => state.groups.filter(g => { const u = usedBy(g); return u.length===1 && u[0]===s; });
+  return `<div style="display:flex;justify-content:space-between;align-items:center"><h1>Groups</h1>${sw(state.master.on,'master','')}</div>
+    ${state.ui.masterAsk || !state.master.on ? masterBlock() : ''}
+    <div class="sub" style="margin:-4px 2px 4px">${todayLine()}</div>
+    <div class="sub" style="margin:0 2px 8px;color:#ddd">${nx ? `Next: <b>${fmt(nx.a.t)}</b> ${labelOf(nx.a,nx.g)} · ${inText(nx)}` : 'No alarms ahead'}</div>
+    ${sec('Schedule A', only('A'), today.sched==='A')}
+    ${sec('Schedule B', only('B'), today.sched==='B')}
+    ${sec('Both schedules', state.groups.filter(g => usedBy(g).length===2), !!today.sched)}
+    ${sec('Every day', state.groups.filter(isIndependent), true)}
+    <div style="margin-top:16px"><button class="btn pill">+ New group</button></div>`;
+}
+function detailC(g) {
+  const today = days()[0];
+  return `<span class="navback" data-act="back">‹ Groups</span>
+    <div style="display:flex;align-items:center;gap:10px"><div class="dot" style="background:${col(g)};width:16px;height:16px"></div><h1 style="margin:0" class="grow">${g.name}</h1>${sw(g.on,'group',g.id)}</div>
+    <div class="sub" style="margin:4px 2px 0">${schedTag(g)} · ${calledFor(g,today)?'rings today':'not today'}</div>
+    <div style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap">
+      ${state.skips.group[g.id]!==undefined ? `<button class="btn pill" data-act="unskipGroup" data-arg="${g.id}">Undo group skip (${days()[state.skips.group[g.id]].name.toLowerCase()})</button>` : nearestGroupDay(g) ? `<button class="btn pill warn" data-act="skipGroup" data-arg="${g.id}">Skip ${nearestGroupDay(g).name.toLowerCase()}</button>`:''}
+      <button class="btn pill" data-act="useBy" data-arg="${g.id}">Used by: ${schedTag(g)} ↻</button></div>
+    <div class="card">${g.alarms.slice().sort((x,y)=>x.t-y.t).map(a => alarmRowA(a,g)).join('')}<div class="row"><button class="btn">+ Add alarm</button></div></div>
+    <h2><span>Colour</span></h2><div class="card"><div class="palette">${Object.keys(PALETTE).map(c => `<div class="swatch ${g.color===c?'sel':''}" title="${c}" data-act="color" data-arg="${g.id}|${c}" style="background:${PALETTE[c]}"></div>`).join('')}</div></div>
+    <h2><span>Sound</span></h2><div class="card"><div class="row"><div class="grow">Sound</div><span class="sub">Default ›</span></div></div>`;
+}
+
+// ---------- side panel: fake clock + rule readout ----------
+function panel() {
+  const ds = days(), d0 = ds[0];
+  const rows = state.groups.map(g => {
+    const ring = g.alarms.filter(a => fires(a,g,d0)).length;
+    return `<div class="line"><span class="dot" style="background:${col(g)}"></span><b>${g.name}</b>
+      <span class="sub">${schedTag(g)} · switch ${g.on?'on':'off'} · ${calledFor(g,d0)?'called for today':'not called for'} · <code>${ring}</code> still to ring today</span></div>`;
+  }).join('');
+  const sk = [...Object.entries(state.skips.alarm).map(([id,d]) => { const g = state.groups.find(g=>g.alarms.some(a=>a.id===id)); const a = g.alarms.find(a=>a.id===id); return `Alarm Skip: ${g.name} ${fmt(a.t)} → ${ds[d].name}`; }),
+    ...Object.entries(state.skips.group).map(([id,d]) => `Group Skip: ${G(id).name} → ${ds[d].name}`)];
+  return `<h3>Pretend today is</h3><select id="scn">${SCENARIOS.map((s,i)=>`<option value="${i}" ${i===state.scenario?'selected':''}>${s.name}</option>`).join('')}</select>
+    <h3>Pretend now is</h3><select id="now">${NOWS.map(t=>`<option ${m(t)===state.now?'selected':''}>${t}</option>`).join('')}</select>
+    <h3>State</h3>
+    <div class="line">All alarms (Master Switch): <code>${state.master.on?'on':'off · '+state.master.mode}</code></div>
+    <div class="line">Today: <code>${todayLine()}</code></div>
+    <div class="line">Next to ring: <code>${(() => { const x = nextFiring(); return x ? `${fmt(x.a.t)} ${labelOf(x.a,x.g)} (${x.day.name})` : 'none'; })()}</code></div>
+    ${rows}
+    <h3>One-time skips</h3>${sk.length ? sk.map(s=>`<div class="line">${s}</div>`).join('') : '<div class="sub">none</div>'}
+    <h3>Things to react to</h3>
+    <div class="q">• Does the screen make it obvious which groups ring <i>today</i> and why?<br>
+    • A group that is on but not called for today: hide, dim, or separate?<br>
+    • Is "what rings next" where you'd look first?<br>
+    • Tap an alarm or group name for Skip. Is that where you'd expect it?<br>
+    • Group-first (A, C) or day-first (B)?</div>`;
+}
+
+// ---------- switcher + render ----------
+const VARIANTS = { A:'Sections, Clock-style lists', B:'Today agenda first', C:'Tiles by schedule, tap in', D:'A with B\'s agenda' };
+const keys = Object.keys(VARIANTS);
+function setVariant(v) { state.ui.variant = v; state.ui.menu = null; try { location.hash = v.toLowerCase(); } catch (e) {} render(); }
+document.getElementById('prev').onclick = () => setVariant(keys[(keys.indexOf(state.ui.variant)+keys.length-1)%keys.length]);
+document.getElementById('next').onclick = () => setVariant(keys[(keys.indexOf(state.ui.variant)+1)%keys.length]);
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input,textarea,select,[contenteditable]')) return;
+  if (e.key==='ArrowLeft') document.getElementById('prev').click();
+  if (e.key==='ArrowRight') document.getElementById('next').click();
+});
+function render() {
+  const scr = document.getElementById('screen'), top = scr.scrollTop;
+  scr.innerHTML = { A:variantA, B:variantB, C:variantC, D:variantD }[state.ui.variant]();
+  scr.scrollTop = top;
+  document.getElementById('clock').textContent = fmt(state.now);
+  document.getElementById('vlabel').textContent = `${state.ui.variant} · ${VARIANTS[state.ui.variant]}`;
+  document.getElementById('panel').innerHTML = panel();
+  document.getElementById('scn').onchange = e => { state.scenario = +e.target.value; state.skips = {alarm:{},group:{}}; state.ui.bDay = 0; render(); };
+  document.getElementById('now').onchange = e => { state.now = m(e.target.value); render(); };
+}
+const v0 = (new URLSearchParams(location.search).get('variant') || location.hash.slice(1)).toUpperCase();
+state.ui.variant = keys.includes(v0) ? v0 : 'A';
+render();
+</script>
+</body>
+</html>
